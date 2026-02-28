@@ -32,6 +32,8 @@ export interface AgentDefinition {
   name: string;
   description: string;
   defaultInstructions: string;
+  inputs?: string[];
+  outputs?: string[];
   dependsOnDomains: DomainKey[];
   dependsOnFields: string[];
   emailCapabilities?: {

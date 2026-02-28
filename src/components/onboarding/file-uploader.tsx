@@ -1,6 +1,7 @@
 'use client';
 
 import Papa from 'papaparse';
+import type { ParseResult } from 'papaparse';
 import { UploadCloud } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -27,8 +28,8 @@ export function FileUploader({ onParsed }: { onParsed: (items: ParsedCsv[]) => v
         Papa.parse(file, {
           header: true,
           skipEmptyLines: true,
-          complete: (result) => {
-            const fields = (result.meta.fields ?? []).map((field) => field.trim());
+          complete: (result: ParseResult<Record<string, unknown>>) => {
+            const fields = (result.meta.fields ?? []).map((field: string) => field.trim());
             parsed.push({
               fileName: file.name,
               headers: fields,

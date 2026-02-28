@@ -3,6 +3,12 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { agentCatalog } from '@/lib/agentCatalog';
+import { schemaCatalog } from '@/lib/schemaCatalog';
+import {
+  computeAgentReadiness,
+  getAgentRequirements,
+  type AgentReadiness,
+} from '@/lib/readinessEngine';
 import { ONBOARDING_STORAGE_KEY } from '@/lib/storage';
 import {
   AgentConfig,
@@ -77,6 +83,133 @@ const baseState = (): OnboardingState => ({
   inboxTasks: [],
 });
 
+const TARGET_BLOCKED_AGENT = 'invoice_hold_reason_explainer';
+const TARGET_DEGRADED_AGENT = 'bank_account_change_request';
+
+const buildBaseCoverageHeaders = (): Map<string, Set<string>> => {
+  const headersByDomain = new Map<string, Set<string>>();
+  for (const domain of schemaCatalog) {
+    for (const field of domain.fields) {
+      if (field.usedByAgents.length === 0) continue;
+      if (field.requirement === 'optional') continue;
+      const headers = headersByDomain.get(domain.domainKey) ?? new Set<string>();
+      headers.add(field.key);
+      headersByDomain.set(domain.domainKey, headers);
+    }
+  }
+  return headersByDomain;
+};
+
+const cloneCoverageHeaders = (input: Map<string, Set<string>>): Map<string, Set<string>> => {
+  const copy = new Map<string, Set<string>>();
+  for (const [domainKey, headers] of input.entries()) {
+    copy.set(domainKey, new Set(headers));
+  }
+  return copy;
+};
+
+const headersToUploadedData = (headersByDomain: Map<string, Set<string>>): UploadedDomainData[] => {
+  const now = Date.now();
+  return Array.from(headersByDomain.entries()).map(([domainId, headers]) => ({
+    domainId,
+    fileName: `${domainId}.csv`,
+    headers: Array.from(headers).sort(),
+    recordCount: 1000,
+    lastUploadAt: now,
+  }));
+};
+
+const buildOmissionCandidates = (
+  items: ReturnType<typeof getAgentRequirements>['mandatory' | 'recommended']
+): Array<{ domainKey: string; fieldKey: string; uniquenessScore: number }> => {
+  return items
+    .map((item) => {
+      const field = schemaCatalog
+        .find((domain) => domain.domainKey === item.domainKey)
+        ?.fields.find((f) => f.key === item.fieldKey);
+      return {
+        domainKey: item.domainKey,
+        fieldKey: item.fieldKey,
+        uniquenessScore: field?.usedByAgents.length ?? 99,
+      };
+    })
+    .sort((a, b) => a.uniquenessScore - b.uniquenessScore);
+};
+
+const readinessMapByAgent = (readiness: AgentReadiness[]): Map<string, AgentReadiness> => {
+  return new Map(readiness.map((item) => [item.agentKey, item]));
+};
+
+const printSeedDiff = (readiness: AgentReadiness[]): void => {
+  console.warn('[seedDemo] Target readiness assertion failed. Diff by agent:');
+  for (const item of readiness) {
+    console.warn(
+      `[seedDemo] ${item.agentKey} => ${item.status} | missingMandatory=[${item.missingMandatory
+        .map((f) => `${f.domainKey}.${f.fieldKey}`)
+        .join(', ')}] | missingRecommended=[${item.missingRecommended
+        .map((f) => `${f.domainKey}.${f.fieldKey}`)
+        .join(', ')}]`
+    );
+  }
+};
+
+const buildSeedUploadedData = (): UploadedDomainData[] => {
+  const baseHeaders = buildBaseCoverageHeaders();
+  const blockedRequirements = getAgentRequirements(TARGET_BLOCKED_AGENT);
+  const degradedRequirements = getAgentRequirements(TARGET_DEGRADED_AGENT);
+
+  const blockedCandidates = buildOmissionCandidates(blockedRequirements.mandatory);
+  const degradedCandidates = buildOmissionCandidates(degradedRequirements.recommended);
+
+  const candidatesBlocked =
+    blockedCandidates.length > 0 ? blockedCandidates : [{ domainKey: '', fieldKey: '', uniquenessScore: 99 }];
+  const candidatesDegraded =
+    degradedCandidates.length > 0
+      ? degradedCandidates
+      : [{ domainKey: '', fieldKey: '', uniquenessScore: 99 }];
+
+  let selectedCoverage = cloneCoverageHeaders(baseHeaders);
+
+  for (const blocked of candidatesBlocked) {
+    for (const degraded of candidatesDegraded) {
+      const working = cloneCoverageHeaders(baseHeaders);
+      if (blocked.domainKey && blocked.fieldKey) {
+        working.get(blocked.domainKey)?.delete(blocked.fieldKey);
+      }
+      if (degraded.domainKey && degraded.fieldKey) {
+        working.get(degraded.domainKey)?.delete(degraded.fieldKey);
+      }
+
+      const readiness = computeAgentReadiness(headersToUploadedData(working));
+      const byAgent = readinessMapByAgent(readiness);
+      const blockedKeys = readiness.filter((item) => item.status === 'blocked').map((item) => item.agentKey);
+      const degradedKeys = readiness.filter((item) => item.status === 'degraded').map((item) => item.agentKey);
+
+      const blockedOk = blockedKeys.length === 1 && blockedKeys[0] === TARGET_BLOCKED_AGENT;
+      const degradedOk = degradedKeys.length === 1 && degradedKeys[0] === TARGET_DEGRADED_AGENT;
+      const allOthersReady = readiness.every((item) => {
+        if (item.agentKey === TARGET_BLOCKED_AGENT) return item.status === 'blocked';
+        if (item.agentKey === TARGET_DEGRADED_AGENT) return item.status === 'degraded';
+        return item.status === 'ready';
+      });
+
+      if (blockedOk && degradedOk && allOthersReady) {
+        selectedCoverage = working;
+        return headersToUploadedData(selectedCoverage);
+      }
+
+      if (!byAgent.has(TARGET_BLOCKED_AGENT) || !byAgent.has(TARGET_DEGRADED_AGENT)) {
+        continue;
+      }
+    }
+  }
+
+  const fallbackUploaded = headersToUploadedData(selectedCoverage);
+  const fallbackReadiness = computeAgentReadiness(fallbackUploaded);
+  printSeedDiff(fallbackReadiness);
+  return fallbackUploaded;
+};
+
 const demoSeed = (): OnboardingState => ({
   currentStep: 6,
   activatedAt: undefined,
@@ -145,43 +278,7 @@ const demoSeed = (): OnboardingState => ({
     },
   ],
   agents: agentCatalog.map((agent) => ({ id: agent.key as AgentConfig['id'], enabled: true })),
-  uploadedData: [
-    {
-      domainId: 'supplier_master',
-      fileName: 'supplier_master.csv',
-      headers: ['supplier_id', 'supplier_name', 'supplier_status'],
-      recordCount: 1520,
-      lastUploadAt: Date.now(),
-    },
-    {
-      domainId: 'supplier_contacts',
-      fileName: 'supplier_contacts.csv',
-      headers: ['supplier_id', 'contact_email', 'contact_role'],
-      recordCount: 2800,
-      lastUploadAt: Date.now(),
-    },
-    {
-      domainId: 'invoice_header',
-      fileName: 'invoice_header.csv',
-      headers: ['invoice_id', 'supplier_id', 'invoice_number', 'invoice_amount', 'po_number'],
-      recordCount: 18450,
-      lastUploadAt: Date.now(),
-    },
-    {
-      domainId: 'payments',
-      fileName: 'payments.csv',
-      headers: ['payment_id', 'invoice_id', 'payment_date', 'payment_amount'],
-      recordCount: 16240,
-      lastUploadAt: Date.now(),
-    },
-    {
-      domainId: 'tax_documents',
-      fileName: 'tax_documents.csv',
-      headers: ['supplier_id', 'tax_form_type', 'tax_form_status'],
-      recordCount: 1502,
-      lastUploadAt: Date.now(),
-    },
-  ],
+  uploadedData: buildSeedUploadedData(),
   inboxTasks: [
     {
       id: crypto.randomUUID(),

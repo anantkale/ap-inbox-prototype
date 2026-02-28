@@ -98,12 +98,12 @@ export function AgentCard({
           </p>
         )}
         {missingMandatory.length === 0 && missingRecommended.length > 0 && (
-          <p className="text-xs text-amber-700">
+          <p className="text-xs text-orange-700">
             Missing recommended: {missingRecommended.slice(0, 2).map((item) => item.label).join(', ')}
           </p>
         )}
-        {emailWarning && <p className="text-xs text-amber-700">{emailWarning}</p>}
-        {toggleWarning && status === 'degraded' && <p className="text-xs text-amber-700">{toggleWarning}</p>}
+        {emailWarning && <p className="text-xs text-orange-700">{emailWarning}</p>}
+        {toggleWarning && status === 'degraded' && <p className="text-xs text-orange-700">{toggleWarning}</p>}
         <div className="flex items-center gap-2">
           <Button size="sm" variant="secondary">
             Review / Edit
@@ -122,6 +122,26 @@ export function AgentCard({
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4 text-sm">
+                {(agent.inputs?.length || agent.outputs?.length) && (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div>
+                      <div className="font-medium">Inputs</div>
+                      <ul className="list-disc pl-5 text-app-muted">
+                        {(agent.inputs ?? []).map((item) => (
+                          <li key={`in-${item}`}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <div className="font-medium">Outputs</div>
+                      <ul className="list-disc pl-5 text-app-muted">
+                        {(agent.outputs ?? []).map((item) => (
+                          <li key={`out-${item}`}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
                 <div>
                   <div className="font-medium">Mandatory gaps</div>
                   <ul className="list-disc pl-5 text-app-muted">

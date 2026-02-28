@@ -997,7 +997,7 @@ export default function OnboardingPage() {
                             status === 'ready'
                               ? 'text-emerald-700'
                               : status === 'degraded'
-                              ? 'text-amber-700'
+                              ? 'text-orange-700'
                               : status === 'blocked'
                               ? 'text-rose-700'
                               : 'text-slate-400';
@@ -1014,7 +1014,7 @@ export default function OnboardingPage() {
                                 summary.status === 'ready'
                                   ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
                                   : summary.status === 'degraded'
-                                  ? 'border-amber-200 bg-amber-50 text-amber-700'
+                                  ? 'border-orange-200 bg-orange-50 text-orange-700'
                                   : 'border-rose-200 bg-rose-50 text-rose-700'
                               }`}
                             >
@@ -1023,14 +1023,14 @@ export default function OnboardingPage() {
                                   summary.status === 'ready'
                                     ? 'bg-emerald-600'
                                     : summary.status === 'degraded'
-                                    ? 'bg-amber-500'
+                                    ? 'bg-orange-500'
                                     : 'bg-rose-600'
                                 }`}
                               />
                               {summary.status === 'ready'
                                 ? 'GREEN / Ready'
                                 : summary.status === 'degraded'
-                                ? 'YELLOW / Degraded'
+                                ? 'ORANGE / Degraded'
                                 : 'RED / Blocked'}
                             </span>
                             <details>
@@ -1045,7 +1045,7 @@ export default function OnboardingPage() {
                                     </div>
                                   ))}
                                 </div>
-                                <div className="text-amber-700">
+                                <div className="text-orange-700">
                                   <div className="font-semibold">Missing Recommended</div>
                                   {summary.missingRecommended.length === 0 && <div>None</div>}
                                   {Object.entries(recommendedByDomain).map(([domainLabel, fields]) => (

@@ -38,6 +38,13 @@ export interface AgentReadiness {
   notes: string[];
 }
 
+export interface AgentRequirements {
+  agentKey: string;
+  mandatory: MissingFieldInfo[];
+  recommended: MissingFieldInfo[];
+  optional: MissingFieldInfo[];
+}
+
 let warningsPrinted = false;
 
 const validateCatalogMappings = (
@@ -84,6 +91,35 @@ const impactsForMissing = (field: SchemaField): string[] => [
   ...(field.impactIfMissing?.degraded ?? []),
   ...(field.impactIfMissing?.restricted ?? []),
 ];
+
+const fieldInfoForAgent = (agentKey: string): AgentRequirements => {
+  const mandatory: MissingFieldInfo[] = [];
+  const recommended: MissingFieldInfo[] = [];
+  const optional: MissingFieldInfo[] = [];
+
+  for (const domain of schemaCatalog) {
+    for (const field of domain.fields) {
+      if (!field.usedByAgents.includes(agentKey)) continue;
+      const item: MissingFieldInfo = {
+        domainKey: domain.domainKey,
+        domainLabel: domain.label,
+        fieldKey: field.key,
+        label: field.label,
+        requirement: field.requirement,
+        impactNotes: impactsForMissing(field),
+      };
+      if (field.requirement === 'mandatory') mandatory.push(item);
+      else if (field.requirement === 'recommended') recommended.push(item);
+      else optional.push(item);
+    }
+  }
+
+  return { agentKey, mandatory, recommended, optional };
+};
+
+export const getAgentRequirements = (agentKey: string): AgentRequirements => {
+  return fieldInfoForAgent(agentKey);
+};
 
 export const computeAgentReadiness = (
   uploaded: UploadedDomainData[],
