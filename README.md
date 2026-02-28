@@ -156,3 +156,4 @@ If PDFs are not located at default paths, set:
 ## Notes
 - No real APIs are called; all connection checks and inbound messages are simulated.
 - Onboarding state persists in browser localStorage.
+# ap-inbox-prototype
