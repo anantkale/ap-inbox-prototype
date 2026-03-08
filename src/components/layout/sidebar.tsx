@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Inbox, Settings, Sparkles, WandSparkles, Workflow } from 'lucide-react';
+import { Inbox, Settings, Sparkles, WandSparkles, Workflow, Users, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const navItems = [
   { href: '/onboarding', label: 'Onboarding', icon: WandSparkles },
   { href: '/inbox', label: 'Status', icon: Inbox },
+  { href: '/collaboration', label: 'Collaboration', icon: Users },
+  { href: '/sop', label: 'SOP', icon: FileText },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
