@@ -658,6 +658,12 @@ export const questionCatalog: Question[] = [
     defaultValue: 'category_mapping_matrix',
     ownerPersona: 'Controller',
   }),
+  q(4, 'l4.coding.categoryAccountMatrix', 'Category-to-Account Mapping Matrix (COA driven)', 'COA Foundation', {
+    answerType: 'table',
+    defaultValue:
+      'Software / SaaS | 6750 Software Subscriptions | CC: Requester | Capex: No | COGS: No\\nCloud / Hosting | 5110 Hosting Costs | CC: Cloud Ops | Capex: No | COGS: Depends\\nProfessional Services | 6340 Professional Services | CC: Requesting function | Capex: Maybe | COGS: Maybe',
+    ownerPersona: 'Controller',
+  }),
   q(4, 'l4.coding.accountSelection', 'Default primary expense account for fallback coding', 'COA Foundation', {
     answerType: 'accountPicker',
     ownerPersona: 'Controller',
@@ -826,17 +832,6 @@ export const questionCatalog: Question[] = [
     defaultValue: 'controller_queue',
     ownerPersona: 'Controller',
   }),
-  q(4, 'l4.coding.exceptionSlaHours', 'SLA for coding exceptions (hours)', 'Controls & Exceptions', {
-    answerType: 'number',
-    defaultValue: 24,
-    ownerPersona: 'AP Ops',
-  }),
-  q(4, 'l4.coding.errorThreshold', 'Coding error threshold triggering retraining/review (%)', 'Controls & Exceptions', {
-    answerType: 'percent',
-    defaultValue: 5,
-    requiredDefault: false,
-    ownerPersona: 'Controller',
-  }),
 
   q(5, 'l5.approvals.model', 'Approval model for AP invoices', 'Workflow', {
     answerType: 'singleSelect',
@@ -918,8 +913,9 @@ export const questionCatalog: Question[] = [
       { label: 'SAP', value: 'SAP' },
       { label: 'Oracle EBS', value: 'OracleEBS' },
       { label: 'NetSuite', value: 'NetSuite' },
-      { label: 'Other', value: 'Other' },
+      { label: 'Coupa', value: 'Coupa' },
     ],
+    defaultValue: 'SAP',
     ownerPersona: 'IT/Finance Systems',
   }),
   q(7, 'l7.integration.masterDataLatency', 'Master data sync latency target', 'Integration', {
@@ -947,6 +943,197 @@ export const questionCatalog: Question[] = [
   q(7, 'l7.it.changeControl', 'Change control cadence and approvals', 'Operations', {
     ownerPersona: 'IT/Finance Systems',
   }),
+  q(7, 'l7.integration.itPrimaryContact', 'Primary IT integration owner contact (name, email, team)', 'System Contacts', {
+    ownerPersona: 'IT/Finance Systems',
+  }),
+  q(7, 'l7.integration.itSupportMatrix', 'Integration support matrix (team, role, contact, coverage hours)', 'System Contacts', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+  }),
+
+  q(7, 'l7.erp.sap.version', 'SAP version and deployment (ECC or S/4HANA; on-prem/private/public cloud)', 'SAP Integration Discovery', {
+    answerType: 'singleSelect',
+    options: [
+      { label: 'SAP ECC', value: 'ecc' },
+      { label: 'SAP S/4HANA', value: 's4hana' },
+      { label: 'Both (transition phase)', value: 'hybrid' },
+    ],
+    defaultValue: 's4hana',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:SAP'],
+  }),
+  q(7, 'l7.erp.sap.integrationPattern', 'Preferred SAP integration pattern for AP data flows', 'SAP Integration Discovery', {
+    answerType: 'singleSelect',
+    options: [
+      { label: 'IDoc', value: 'idoc' },
+      { label: 'BAPI/RFC', value: 'bapi_rfc' },
+      { label: 'OData/API', value: 'odata_api' },
+      { label: 'File/SFTP middleware', value: 'file_sftp' },
+    ],
+    defaultValue: 'odata_api',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:SAP'],
+  }),
+  q(7, 'l7.erp.sap.basisContact', 'SAP Basis owner contact for connectivity, transports, and environment setup', 'SAP Integration Discovery', {
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:SAP'],
+  }),
+  q(7, 'l7.erp.sap.abapContact', 'SAP ABAP owner contact for BAPI/user exits/enhancements', 'SAP Integration Discovery', {
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:SAP'],
+  }),
+  q(7, 'l7.erp.sap.scopeMatrix', 'SAP integration scope matrix (company code, plant, doc type, posting path)', 'SAP Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:SAP'],
+  }),
+
+  q(7, 'l7.erp.oracleEbs.version', 'Oracle EBS release and patch level', 'Oracle EBS Integration Discovery', {
+    answerType: 'singleSelect',
+    options: [
+      { label: '12.1.x', value: '12_1' },
+      { label: '12.2.x', value: '12_2' },
+      { label: 'Other/Custom', value: 'other' },
+    ],
+    defaultValue: '12_2',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:OracleEBS'],
+  }),
+  q(7, 'l7.erp.oracleEbs.integrationMethod', 'Primary Oracle EBS integration method', 'Oracle EBS Integration Discovery', {
+    answerType: 'singleSelect',
+    options: [
+      { label: 'Open Interface Tables + Import Programs', value: 'open_interface' },
+      { label: 'Public APIs/PLSQL packages', value: 'public_apis' },
+      { label: 'Middleware + file loads', value: 'middleware_files' },
+    ],
+    defaultValue: 'open_interface',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:OracleEBS'],
+  }),
+  q(7, 'l7.erp.oracleEbs.techContacts', 'Oracle EBS technical contacts (DBA, Apps, Integrations)', 'Oracle EBS Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:OracleEBS'],
+  }),
+  q(7, 'l7.erp.oracleEbs.customizations', 'List EBS customizations impacting AP invoice/import flows', 'Oracle EBS Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:OracleEBS'],
+  }),
+
+  q(7, 'l7.erp.oracleFusion.pod', 'Oracle Fusion pod and environment strategy (DEV/TEST/UAT/PROD)', 'Oracle Fusion Integration Discovery', {
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:OracleFusion'],
+  }),
+  q(7, 'l7.erp.oracleFusion.integrationMethod', 'Primary Oracle Fusion integration method', 'Oracle Fusion Integration Discovery', {
+    answerType: 'singleSelect',
+    options: [
+      { label: 'REST APIs', value: 'rest' },
+      { label: 'SOAP services', value: 'soap' },
+      { label: 'FBDI file loads', value: 'fbdi' },
+      { label: 'OIC/orchestration', value: 'oic' },
+    ],
+    defaultValue: 'rest',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:OracleFusion'],
+  }),
+  q(7, 'l7.erp.oracleFusion.securityContacts', 'Oracle Fusion security + integration owner contacts', 'Oracle Fusion Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:OracleFusion'],
+  }),
+  q(7, 'l7.erp.oracleFusion.jobDependencies', 'Fusion scheduled jobs/dependencies required for AP posting and status sync', 'Oracle Fusion Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:OracleFusion'],
+  }),
+
+  q(7, 'l7.erp.netSuite.edition', 'NetSuite edition and OneWorld usage', 'NetSuite Integration Discovery', {
+    answerType: 'singleSelect',
+    options: [
+      { label: 'OneWorld', value: 'oneworld' },
+      { label: 'Single instance (non-OneWorld)', value: 'single_instance' },
+    ],
+    defaultValue: 'oneworld',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:NetSuite'],
+  }),
+  q(7, 'l7.erp.netSuite.integrationMethod', 'Preferred NetSuite integration channel', 'NetSuite Integration Discovery', {
+    answerType: 'singleSelect',
+    options: [
+      { label: 'SuiteTalk REST', value: 'suite_talk_rest' },
+      { label: 'SuiteTalk SOAP', value: 'suite_talk_soap' },
+      { label: 'CSV import', value: 'csv_import' },
+      { label: 'SuiteScript middleware', value: 'suite_script' },
+    ],
+    defaultValue: 'suite_talk_rest',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:NetSuite'],
+  }),
+  q(7, 'l7.erp.netSuite.contacts', 'NetSuite admin + integration developer contacts', 'NetSuite Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:NetSuite'],
+  }),
+  q(7, 'l7.erp.netSuite.customSegments', 'Custom segments/fields required for AP coding and posting', 'NetSuite Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:NetSuite'],
+  }),
+
+  q(7, 'l7.erp.coupa.tenant', 'Coupa tenant URL and environment details', 'Coupa Integration Discovery', {
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:Coupa'],
+  }),
+  q(7, 'l7.erp.coupa.integrationMethod', 'Primary Coupa integration approach for AP flows', 'Coupa Integration Discovery', {
+    answerType: 'singleSelect',
+    options: [
+      { label: 'Coupa REST APIs', value: 'coupa_rest' },
+      { label: 'cXML', value: 'cxml' },
+      { label: 'Flat file/SFTP', value: 'file_sftp' },
+      { label: 'Middleware connector', value: 'middleware' },
+    ],
+    defaultValue: 'coupa_rest',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:Coupa'],
+  }),
+  q(7, 'l7.erp.coupa.contacts', 'Coupa admin + integration owner contacts', 'Coupa Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:Coupa'],
+  }),
+  q(7, 'l7.erp.coupa.syncScope', 'Coupa-to-ERP sync scope (suppliers, POs, invoices, payment status)', 'Coupa Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:Coupa'],
+  }),
+
+  q(7, 'l7.erp.workday.tenant', 'Workday tenant and environment details', 'Workday Integration Discovery', {
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:Workday'],
+  }),
+  q(7, 'l7.erp.workday.integrationMethod', 'Primary Workday integration method', 'Workday Integration Discovery', {
+    answerType: 'singleSelect',
+    options: [
+      { label: 'Workday REST/SOAP APIs', value: 'wd_api' },
+      { label: 'EIB', value: 'eib' },
+      { label: 'Workday Studio', value: 'studio' },
+      { label: 'Middleware orchestration', value: 'middleware' },
+    ],
+    defaultValue: 'wd_api',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:Workday'],
+  }),
+  q(7, 'l7.erp.workday.securityContacts', 'Workday ISU/security and integration owner contacts', 'Workday Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:Workday'],
+  }),
+  q(7, 'l7.erp.workday.worktags', 'Workday worktags and spend categories needed for AP coding', 'Workday Integration Discovery', {
+    answerType: 'table',
+    ownerPersona: 'IT/Finance Systems',
+    tags: ['ERP:Workday'],
+  }),
 
   q(1, 'sap.l1.companyCodes', 'SAP company codes in scope', 'SAP Foundation', {
     answerType: 'multiSelect',
@@ -971,15 +1158,6 @@ export const questionCatalog: Question[] = [
   }),
   q(6, 'sap.l6.ersPolicy', 'ERS policy and exception handling', 'SAP Controls', {
     ownerPersona: 'Procurement',
-    tags: ['SAP'],
-  }),
-  q(7, 'sap.l7.archiveLink', 'ArchiveLink / SAP Connect setup', 'SAP Integration', {
-    ownerPersona: 'IT/Finance Systems',
-    tags: ['SAP'],
-  }),
-  q(7, 'sap.l7.interfaces', 'SAP inbound/outbound interface inventory', 'SAP Integration', {
-    answerType: 'table',
-    ownerPersona: 'IT/Finance Systems',
     tags: ['SAP'],
   }),
 ];

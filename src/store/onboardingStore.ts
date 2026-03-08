@@ -4,7 +4,6 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { createToken } from '@/lib/collaboration';
 import { computeLayerStatuses } from '@/lib/layerStatus';
-import { questionCatalog } from '@/lib/questionCatalog';
 import { applyScopeRules, defaultScopeProfile } from '@/lib/scopeRules';
 import {
   AnswerRecord,
@@ -87,7 +86,7 @@ export const useOnboardingStore = create<OnboardingStore>()(
 
       setScopeProfile: (partial) =>
         set((state) => ({
-          scopeProfile: { ...state.scopeProfile, ...partial },
+          scopeProfile: applyScopeRules({ ...state.scopeProfile, ...partial }),
         })),
 
       recalculateScope: () =>
@@ -385,16 +384,6 @@ export const useOnboardingStore = create<OnboardingStore>()(
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         state.scopeProfile = applyScopeRules(state.scopeProfile);
-
-        for (const question of questionCatalog) {
-          if (!state.scopeProfile.questionRules[question.policyKey]) {
-            state.scopeProfile.questionRules[question.policyKey] = {
-              visible: true,
-              required: question.requiredDefault,
-              mode: 'standard',
-            };
-          }
-        }
       },
     }
   )

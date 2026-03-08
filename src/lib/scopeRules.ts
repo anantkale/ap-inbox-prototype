@@ -75,6 +75,16 @@ export function applyScopeRules(scope: ScopeProfile): ScopeProfile {
       required = false;
     }
 
+    const erpTag = question.tags?.find((tag) => tag.startsWith('ERP:'));
+    if (erpTag) {
+      const selected = scope.erpPrimary;
+      const expected = erpTag.replace('ERP:', '');
+      if (selected !== expected) {
+        visible = false;
+        required = false;
+      }
+    }
+
     if (question.tags?.includes('VAT') && !complianceModules.vat) {
       visible = false;
       required = false;
@@ -92,7 +102,7 @@ export function applyScopeRules(scope: ScopeProfile): ScopeProfile {
     if (
       ['manufacturing', 'distribution'].includes(scope.vertical) &&
       scope.poMatchTypes.includes('3-way') &&
-      ['l2.receipts.requiredForPayment', 'l2.freight.treatment', 'sap.l2.grBasedIv'].includes(question.policyKey)
+      ['l2.receipts.requiredForPayment', 'l2.freight.treatment'].includes(question.policyKey)
     ) {
       required = true;
       visible = true;

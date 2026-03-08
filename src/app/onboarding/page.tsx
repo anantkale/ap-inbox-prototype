@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Download, FileText, Mail, Upload } from 'lucide-react';
@@ -10,6 +10,9 @@ import { LayerStatusCards } from '@/components/LayerStatusCards';
 import { QuestionRow } from '@/components/QuestionRow';
 import { Stepper } from '@/components/Stepper';
 import { questionCatalog, layerLabels } from '@/lib/questionCatalog';
+import { createCoaMappingTemplateCsv, parseCoaMappingCsvToMatrixText } from '@/lib/coaMappingTemplate';
+import { downloadSopPdf } from '@/lib/pdfExport';
+import { generatePolicyControlsText } from '@/lib/policyControlsGenerator';
 import {
   extractDocumentText,
   inferAnswersFromDocumentText,
@@ -43,17 +46,43 @@ const scopeSchema = z.object({
 type ScopeForm = z.infer<typeof scopeSchema>;
 
 const steps = [
-  'Get Started',
-  'Uploads + Prefill',
-  'Layer 1 Intake & Capture',
-  'Layer 3 Non-PO Policy',
-  'Layer 2 PO & Matching',
-  'Layer 4 Coding Policy',
-  'Layer 5 Approvals & Workflow',
-  'Layer 6 Controls & Governance',
-  'Layer 7 Integration & IT',
-  'Review + Collaborate + Activate',
-];
+  {
+    title: 'Onboarding Scope & Setup',
+    description: 'Define company profile, ERP/P2P context, and baseline rollout settings.',
+  },
+  {
+    title: 'Policy Inputs & Prefill',
+    description: 'Upload policies, COA, and templates to prefill and accelerate configuration.',
+  },
+  {
+    title: 'Intake & Classification Controls',
+    description: 'Set invoice intake rules, document handling, and triage policies.',
+  },
+  {
+    title: 'Non-PO Compliance Guardrails',
+    description: 'Define controls to prevent PO-required spend from slipping into non-PO flow.',
+  },
+  {
+    title: 'PO Matching Decision Framework',
+    description: 'Configure 2-way/3-way matching rules, tolerances, and mismatch handling.',
+  },
+  {
+    title: 'GL Coding & COA Policy',
+    description: 'Map categories to accounts and define capex, COGS, prepaid, and tax coding logic.',
+  },
+  {
+    title: 'Approvals & Delegation',
+    description: 'Set approval ownership, DoA alignment, and escalation behavior.',
+  },
+  {
+    title: 'Integration & Systems Setup',
+    description: 'Capture ERP integration, interface controls, and operational ownership.',
+  },
+  {
+    title: 'Review, Activate & Export',
+    description: 'Validate completion, assign remaining actions, and activate the prototype.',
+  },
+] as const;
 
 const stepToLayerMap: Partial<Record<number, LayerNumber>> = {
   2: 1,
@@ -61,18 +90,16 @@ const stepToLayerMap: Partial<Record<number, LayerNumber>> = {
   4: 2,
   5: 4,
   6: 5,
-  7: 6,
-  8: 7,
+  7: 7,
 };
 
-const layerToStepMap: Record<LayerNumber, number> = {
+const layerToStepMap: Partial<Record<LayerNumber, number>> = {
   1: 2,
   2: 4,
   3: 3,
   4: 5,
   5: 6,
-  6: 7,
-  7: 8,
+  7: 7,
 };
 
 function fieldValueToText(value: unknown): string {
@@ -103,6 +130,12 @@ function LayerQuestions({
     () =>
       questionCatalog
         .filter((q) => q.layer === layer && scopeProfile.questionRules[q.policyKey]?.visible)
+        .filter((q) => {
+          if (layer !== 7) return true;
+          const erpTag = q.tags?.find((tag) => tag.startsWith('ERP:'));
+          if (!erpTag) return true;
+          return erpTag === `ERP:${scopeProfile.erpPrimary}`;
+        })
         .sort((a, b) => Number(scopeProfile.questionRules[b.policyKey]?.required) - Number(scopeProfile.questionRules[a.policyKey]?.required)),
     [layer, scopeProfile]
   );
@@ -118,15 +151,88 @@ function LayerQuestions({
     questions.forEach((question) => {
       const hasAnswer = Boolean(answers[question.policyKey]);
       if (hasAnswer || question.defaultValue === undefined) return;
-      upsertAnswer(question.policyKey, question.defaultValue, 'prefilled_needs_confirmation', {
+      const defaultValue =
+        question.policyKey === 'l7.integration.erpSystem' ? scopeProfile.erpPrimary : question.defaultValue;
+      upsertAnswer(question.policyKey, defaultValue, 'prefilled_needs_confirmation', {
         type: 'manual',
         note: 'Best-practice default',
       }, 0.9);
     });
-  }, [answers, questions, upsertAnswer]);
+  }, [answers, questions, upsertAnswer, scopeProfile.erpPrimary]);
+
+  useEffect(() => {
+    if (layer !== 7) return;
+    const erpAnswer = answers['l7.integration.erpSystem'];
+    if (erpAnswer?.value === scopeProfile.erpPrimary) return;
+    upsertAnswer(
+      'l7.integration.erpSystem',
+      scopeProfile.erpPrimary,
+      erpAnswer?.status === 'confirmed' ? 'confirmed' : 'prefilled_needs_confirmation',
+      { type: 'manual', note: 'Synced from Step 1 ERP/P2P selection' },
+      1
+    );
+  }, [layer, answers, scopeProfile.erpPrimary, upsertAnswer]);
 
   return (
     <div className="space-y-5">
+      {layer === 4 ? (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+          <div className="text-sm font-semibold text-blue-900">COA Category Mapping Helper</div>
+          <p className="mt-1 text-xs text-blue-800">
+            Download a starter CSV, map categories to GL accounts/cost center rules, and upload to prefill the coding matrix.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              className="inline-flex items-center gap-2 rounded-md border border-blue-300 bg-white px-3 py-1.5 text-xs text-blue-900"
+              onClick={() => {
+                const csv = createCoaMappingTemplateCsv();
+                const blob = new Blob([csv], { type: 'text/csv' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'coa_category_account_mapping_template.csv';
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              <Download className="h-3.5 w-3.5" /> Download Template
+            </button>
+            <label
+              htmlFor="coaMappingUpload"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-blue-300 bg-white px-3 py-1.5 text-xs text-blue-900"
+            >
+              <Upload className="h-3.5 w-3.5" /> Upload Filled Mapping
+            </label>
+            <input
+              id="coaMappingUpload"
+              type="file"
+              className="hidden"
+              accept=".csv,text/csv"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const text = await file.text();
+                const matrix = parseCoaMappingCsvToMatrixText(text);
+                upsertAnswer(
+                  'l4.coding.categoryAccountMatrix',
+                  matrix,
+                  'prefilled_needs_confirmation',
+                  { type: 'sop_csv', filename: file.name, rowId: 'all' },
+                  0.95
+                );
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+      {layer === 7 ? (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+          <div className="text-sm font-semibold text-indigo-900">ERP/P2P-Specific Integration Discovery</div>
+          <p className="mt-1 text-xs text-indigo-800">
+            Showing targeted integration questions for <span className="font-semibold">{scopeProfile.erpPrimary}</span> to accelerate technical onboarding.
+          </p>
+        </div>
+      ) : null}
       {Object.entries(grouped).map(([section, sectionQuestions]) => (
         <div key={section} className="space-y-3">
           <div className="text-sm font-semibold text-slate-700">{section}</div>
@@ -212,12 +318,16 @@ export default function OnboardingPage() {
     setReferenceData,
     addUploadMeta,
     upsertAnswer,
-    exportPackage,
     getLayerStatuses,
   } = useOnboardingStore();
 
   const [uploadType, setUploadType] = useState('SOP Config CSV');
   const [uploadMessage, setUploadMessage] = useState('');
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
 
   const scopeForm = useForm<ScopeForm>({
     resolver: zodResolver(scopeSchema),
@@ -239,14 +349,24 @@ export default function OnboardingPage() {
       doaExists: scopeProfile.doaExists,
     },
   });
+  const watchedErpPrimary = useWatch({ control: scopeForm.control, name: 'erpPrimary' });
+
+  useEffect(() => {
+    if (!isMounted || currentStep !== 0) return;
+    if (!watchedErpPrimary || watchedErpPrimary === scopeProfile.erpPrimary) return;
+    setScopeProfile({ erpPrimary: watchedErpPrimary });
+  }, [watchedErpPrimary, scopeProfile.erpPrimary, setScopeProfile, currentStep, isMounted]);
 
   const layerStatuses = getLayerStatuses();
+  const visibleLayerStatuses = layerStatuses.filter((s) => s.layer !== 6);
 
-  const stepItems = steps.map((label, idx) => {
-    if (idx < 2 || idx > 8) return { id: idx, label };
+  const stepItems = steps.map((step, idx) => {
+    if (idx < 2 || idx > 7) {
+      return { id: idx, label: step.title, description: step.description, displayStep: idx + 1 };
+    }
     const layer = stepToLayerMap[idx] as LayerNumber;
     const state = layerStatuses.find((x) => x.layer === layer)?.status || 'Pending';
-    return { id: idx, label, chip: state };
+    return { id: idx, label: step.title, description: step.description, displayStep: idx + 1, chip: state };
   });
 
   const handleUpload = async (file: File) => {
@@ -284,19 +404,70 @@ export default function OnboardingPage() {
   };
 
   const prefilledEntries = Object.values(answers).filter((a) => a.status === 'prefilled_needs_confirmation');
+  const prefillReviewRows = prefilledEntries
+    .map((entry) => {
+      const question = questionCatalog.find((q) => q.policyKey === entry.policyKey);
+      return {
+        policyKey: entry.policyKey,
+        title: question?.title || 'Question',
+        layer: question?.layer,
+        confidence: entry.confidence || 0,
+        sourceType: entry.sources[0]?.type || 'manual',
+        valuePreview: fieldValueToText(entry.value).slice(0, 140),
+      };
+    })
+    .sort((a, b) => b.confidence - a.confidence);
+
+  const highConfidenceCount = prefillReviewRows.filter((r) => r.confidence >= 0.8).length;
+  const mediumConfidenceCount = prefillReviewRows.filter((r) => r.confidence >= 0.5 && r.confidence < 0.8).length;
+  const lowConfidenceCount = prefillReviewRows.filter((r) => r.confidence < 0.5).length;
+  const sopMappedCount = prefillReviewRows.filter((r) => r.sourceType === 'sop_csv').length;
+  const docExtractedCount = prefillReviewRows.filter((r) => r.sourceType === 'document_extract').length;
+
+  const highImpactPolicyKeys = [
+    'l1.intake.documentTypes',
+    'l2.matching.levelByCategory',
+    'l3.nonpo.poRequiredDecisionRule',
+    'l4.coding.categoryAccountMatrix',
+    'l4.coding.capexDecisionRule',
+    'l5.approvals.model',
+  ];
+  const highImpactItems = highImpactPolicyKeys.map((policyKey) => {
+    const question = questionCatalog.find((q) => q.policyKey === policyKey);
+    const answer = answers[policyKey];
+    return {
+      policyKey,
+      title: question?.title || policyKey,
+      status: answer?.status || 'unanswered',
+      layer: question?.layer,
+    };
+  });
+
+  if (!isMounted) {
+    return (
+      <div className="space-y-5">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Policy-Driven Autonomous AP Setup</h1>
+          <p className="mt-1 text-sm text-slate-600">Loading onboarding workspace...</p>
+        </div>
+        <div className="rounded-xl border bg-white p-6 text-sm text-slate-500">Preparing saved onboarding data.</div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Policy-Driven Autonomous AP Onboarding</h1>
-        <p className="mt-1 text-sm text-slate-600">Tailored 7-layer questionnaire with prefill, collaboration, and SOP generation.</p>
+        <h1 className="text-2xl font-semibold text-slate-900">Policy-Driven Autonomous AP Setup</h1>
+        <p className="mt-1 text-sm text-slate-600">Configure AP settings, controls, automations, and agents to enforce policy-aligned compliance from day one.</p>
       </div>
 
       <Stepper steps={stepItems} currentStep={currentStep} onStepClick={setCurrentStep} />
 
       {currentStep === 0 ? (
         <section className="space-y-4 rounded-xl border bg-white p-5">
-          <h2 className="text-lg font-semibold">Step 0: Get Started</h2>
+          <h2 className="text-lg font-semibold">Step 1: {steps[0].title}</h2>
+          <p className="text-sm text-slate-600">{steps[0].description}</p>
           <form
             className="grid gap-3 md:grid-cols-2"
             onSubmit={scopeForm.handleSubmit((values) => {
@@ -362,7 +533,11 @@ export default function OnboardingPage() {
 
       {currentStep === 1 ? (
         <section className="space-y-4 rounded-xl border bg-white p-5">
-          <h2 className="text-lg font-semibold">Step 1: Policy & Data Uploads + Prefill Review</h2>
+          <h2 className="text-lg font-semibold">Step 2: {steps[1].title}</h2>
+          <p className="text-sm text-slate-600">{steps[1].description}</p>
+          <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+            Use this stage to validate what was extracted, confirm high-confidence policies quickly, and resolve critical controls before moving into layer-by-layer completion.
+          </div>
           <div className="grid gap-3 md:grid-cols-3">
             <div className="space-y-1">
               <label htmlFor="uploadType" className="text-xs font-medium text-slate-700">Upload Type</label>
@@ -390,34 +565,65 @@ export default function OnboardingPage() {
             <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">{uploadMessage || 'No uploads yet'}</div>
           </div>
 
+          <div className="grid gap-3 md:grid-cols-4">
+            <div className="rounded border p-3">
+              <div className="text-xs text-slate-500">Prefilled Policies</div>
+              <div className="mt-1 text-2xl font-semibold">{prefilledEntries.length}</div>
+              <div className="mt-2 text-xs text-slate-600">Suggestions ready for controller confirmation.</div>
+            </div>
+            <div className="rounded border p-3">
+              <div className="text-xs text-slate-500">High Confidence</div>
+              <div className="mt-1 text-2xl font-semibold text-emerald-700">{highConfidenceCount}</div>
+              <div className="mt-2 text-xs text-slate-600">Safe candidates for bulk accept.</div>
+            </div>
+            <div className="rounded border p-3">
+              <div className="text-xs text-slate-500">Needs Review</div>
+              <div className="mt-1 text-2xl font-semibold text-amber-700">{mediumConfidenceCount + lowConfidenceCount}</div>
+              <div className="mt-2 text-xs text-slate-600">Medium/low confidence policy suggestions.</div>
+            </div>
+            <div className="rounded border p-3">
+              <div className="text-xs text-slate-500">Import Signals</div>
+              <div className="mt-1 text-sm font-medium text-slate-800">CSV: {sopMappedCount} · Docs: {docExtractedCount}</div>
+              <div className="mt-2 text-xs text-slate-600">Track source quality before confirmation.</div>
+            </div>
+          </div>
+
           <div className="grid gap-3 md:grid-cols-2">
             <div className="rounded border p-3">
-              <div className="text-sm font-semibold">Prefill Review</div>
+              <div className="text-sm font-semibold">Controller Priority Review</div>
               <div className="mt-2 space-y-2">
-                {prefilledEntries.slice(0, 15).map((entry) => (
-                  <div key={entry.policyKey} className="rounded border border-slate-200 p-2 text-xs">
-                    <div className="font-semibold">
-                      {questionCatalog.find((q) => q.policyKey === entry.policyKey)?.title || 'Question'}
-                    </div>
-                    <div className="text-slate-600">{fieldValueToText(entry.value)}</div>
-                    <div className="mt-1 flex gap-2">
-                      <button className="rounded border px-2 py-1" onClick={() => useOnboardingStore.getState().confirmAnswer(entry.policyKey)}>Accept</button>
+                {highImpactItems.map((item) => (
+                  <div key={item.policyKey} className="rounded border border-slate-200 p-2 text-xs">
+                    <div className="font-semibold">{item.title}</div>
+                    <div className="text-slate-600">
+                      Layer {item.layer || '-'} · Status:{' '}
+                      <span className={item.status === 'confirmed' ? 'text-emerald-700' : 'text-amber-700'}>{item.status}</span>
                     </div>
                   </div>
                 ))}
-                {prefilledEntries.length === 0 ? <div className="text-xs text-slate-500">No prefilled answers yet.</div> : null}
               </div>
             </div>
 
             <div className="rounded border p-3">
-              <div className="text-sm font-semibold">Imported assets</div>
+              <div className="text-sm font-semibold">Prefill Review Queue</div>
               <div className="mt-2 space-y-2 text-xs">
-                <div>CoA: {useOnboardingStore.getState().referenceData.coa?.accounts.length || 0} accounts</div>
-                <div>Cost Centers: {useOnboardingStore.getState().referenceData.costCenters?.items.length || 0}</div>
-                <div>Uploads: {uploads.length}</div>
-                {uploads.slice(0, 5).map((u, idx) => (
-                  <div key={`${u.filename}-${idx}`}>{u.filename} ({u.fileType})</div>
+                <div className="rounded border border-slate-200 bg-slate-50 p-2">
+                  CoA: {useOnboardingStore.getState().referenceData.coa?.accounts.length || 0} accounts · Cost Centers:{' '}
+                  {useOnboardingStore.getState().referenceData.costCenters?.items.length || 0} · Uploads: {uploads.length}
+                </div>
+                {prefillReviewRows.slice(0, 10).map((row) => (
+                  <div key={row.policyKey} className="rounded border border-slate-200 p-2">
+                    <div className="font-semibold">{row.title}</div>
+                    <div className="text-slate-600">
+                      Layer {row.layer || '-'} · Confidence {Math.round(row.confidence * 100)}% · Source {row.sourceType}
+                    </div>
+                    <div className="mt-1 text-slate-500">{row.valuePreview || 'No preview available'}</div>
+                    <div className="mt-1">
+                      <button className="rounded border px-2 py-1" onClick={() => useOnboardingStore.getState().confirmAnswer(row.policyKey)}>Accept</button>
+                    </div>
+                  </div>
                 ))}
+                {prefillReviewRows.length === 0 ? <div className="text-xs text-slate-500">No prefilled answers yet.</div> : null}
               </div>
             </div>
           </div>
@@ -437,9 +643,10 @@ export default function OnboardingPage() {
         </section>
       ) : null}
 
-      {currentStep >= 2 && currentStep <= 8 ? (
+      {currentStep >= 2 && currentStep <= 7 ? (
         <section className="space-y-4 rounded-xl border bg-white p-5">
-          <h2 className="text-lg font-semibold">Step {currentStep}: {steps[currentStep]}</h2>
+          <h2 className="text-lg font-semibold">Step {currentStep + 1}: {steps[currentStep].title}</h2>
+          <p className="text-sm text-slate-600">{steps[currentStep].description}</p>
           {currentStep === 4 && !scopeProfile.layersEnabled.l2 ? (
             <div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
               Layer 2 is hidden because PO usage is set to &quot;none&quot; in Step 0.
@@ -450,10 +657,11 @@ export default function OnboardingPage() {
         </section>
       ) : null}
 
-      {currentStep === 9 ? (
+      {currentStep === 8 ? (
         <section className="space-y-4 rounded-xl border bg-white p-5">
-          <h2 className="text-lg font-semibold">Step 9: Review + Collaborate + Activate</h2>
-          <LayerStatusCards statuses={layerStatuses} />
+          <h2 className="text-lg font-semibold">Step 9: {steps[8].title}</h2>
+          <p className="text-sm text-slate-600">{steps[8].description}</p>
+          <LayerStatusCards statuses={visibleLayerStatuses} />
 
           <div className="overflow-x-auto rounded-xl border">
             <table className="w-full text-sm">
@@ -466,7 +674,7 @@ export default function OnboardingPage() {
                 </tr>
               </thead>
               <tbody>
-                {layerStatuses.map((s) => (
+                {visibleLayerStatuses.map((s) => (
                   <tr key={s.layer} className="border-t">
                     <td className="px-3 py-2">{layerLabels[s.layer]}</td>
                     <td className="px-3 py-2">{s.status}</td>
@@ -475,8 +683,18 @@ export default function OnboardingPage() {
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex gap-2">
-                        <button className="rounded border px-2 py-1 text-xs" onClick={() => setCurrentStep(layerToStepMap[s.layer])}>Review missing</button>
-                        <button className="rounded border px-2 py-1 text-xs" onClick={() => setCurrentStep(layerToStepMap[s.layer])}>Assign remaining</button>
+                        <button
+                          className="rounded border px-2 py-1 text-xs"
+                          onClick={() => layerToStepMap[s.layer] !== undefined && setCurrentStep(layerToStepMap[s.layer] as number)}
+                        >
+                          Review missing
+                        </button>
+                        <button
+                          className="rounded border px-2 py-1 text-xs"
+                          onClick={() => layerToStepMap[s.layer] !== undefined && setCurrentStep(layerToStepMap[s.layer] as number)}
+                        >
+                          Assign remaining
+                        </button>
                         <button className="rounded border px-2 py-1 text-xs" onClick={() => router.push('/sop')}>View SOP section</button>
                       </div>
                     </td>
@@ -490,18 +708,16 @@ export default function OnboardingPage() {
             <button
               className="inline-flex items-center justify-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm"
               onClick={() => {
-                const payload = exportPackage();
-                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
+                const content = generatePolicyControlsText(scopeProfile, answers);
                 const safeCompany = scopeProfile.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-                a.download = `onboarding_package_${safeCompany}_${new Date().toISOString().slice(0, 10)}.json`;
-                a.click();
-                URL.revokeObjectURL(url);
+                downloadSopPdf(
+                  `policy_controls_${safeCompany}_${new Date().toISOString().slice(0, 10)}.pdf`,
+                  'Policy and Controls - AP Processing',
+                  content
+                );
               }}
             >
-              <Download className="h-4 w-4" /> Export onboarding package JSON
+              <Download className="h-4 w-4" /> Export Policy and Controls
             </button>
             <button className="inline-flex items-center justify-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm" onClick={() => router.push('/collaboration')}>
               <Mail className="h-4 w-4" /> Open collaboration dashboard ({assignments.length})
@@ -515,7 +731,7 @@ export default function OnboardingPage() {
 
       <div className="flex justify-between">
         <button className="rounded border px-3 py-2 text-sm" disabled={currentStep === 0} onClick={() => setCurrentStep(Math.max(0, currentStep - 1))}>Back</button>
-        <button className="rounded bg-slate-900 px-3 py-2 text-sm text-white" disabled={currentStep === 9} onClick={() => setCurrentStep(Math.min(9, currentStep + 1))}>Next</button>
+        <button className="rounded bg-slate-900 px-3 py-2 text-sm text-white" disabled={currentStep === 8} onClick={() => setCurrentStep(Math.min(8, currentStep + 1))}>Next</button>
       </div>
     </div>
   );

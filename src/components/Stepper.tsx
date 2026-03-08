@@ -3,7 +3,7 @@
 import { cn } from '@/lib/utils';
 
 interface StepperProps {
-  steps: { id: number; label: string; chip?: string }[];
+  steps: { id: number; label: string; description?: string; displayStep: number; chip?: string }[];
   currentStep: number;
   onStepClick: (step: number) => void;
 }
@@ -23,8 +23,9 @@ export function Stepper({ steps, currentStep, onStepClick }: StepperProps) {
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             )}
           >
-            <div className="font-medium">Step {step.id}</div>
+            <div className="font-medium">Step {step.displayStep}</div>
             <div>{step.label}</div>
+            {step.description ? <div className="mt-1 text-xs text-slate-500">{step.description}</div> : null}
             {step.chip ? <div className="mt-1 text-xs text-slate-500">{step.chip}</div> : null}
           </button>
         ))}
