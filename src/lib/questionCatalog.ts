@@ -1165,11 +1165,11 @@ export const questionCatalog: Question[] = [
 export const layers = [1, 2, 3, 4, 5, 6, 7] as const;
 
 export const layerLabels: Record<number, string> = {
-  1: 'Layer 1 Intake & Capture',
-  2: 'Layer 2 PO & Matching',
-  3: 'Layer 3 Non-PO Policy',
-  4: 'Layer 4 Coding Policy (GAAP)',
-  5: 'Layer 5 Approvals & Workflow',
-  6: 'Layer 6 Controls & Governance',
-  7: 'Layer 7 Integration & IT',
+  1: 'Intake & Capture',
+  2: 'PO & Matching',
+  3: 'Non-PO Policy',
+  4: 'Coding Policy (GAAP)',
+  5: 'Approvals & Workflow',
+  6: 'Controls & Governance',
+  7: 'Integration & IT',
 };

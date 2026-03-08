@@ -44,7 +44,25 @@ export function parseSopConfigCsv(csvText: string, filename: string): Record<str
   parsed.data.forEach((row, idx) => {
     const policyKey = (row.policyKey || '').trim();
     if (!policyKey) return;
-    out[policyKey] = makePrefilled(policyKey, row.value ?? '', 1, {
+    const valueType = (row.valueType || row.valuetype || 'text').toLowerCase();
+    let parsedValue: unknown = row.value ?? '';
+    if (valueType === 'number' || valueType === 'currency' || valueType === 'percent') {
+      const n = Number(row.value);
+      parsedValue = Number.isFinite(n) ? n : row.value ?? '';
+    } else if (valueType === 'multiselect') {
+      parsedValue = (row.value || '')
+        .split('|')
+        .map((v) => v.trim())
+        .filter(Boolean);
+    } else if (valueType === 'json' || valueType === 'table') {
+      try {
+        parsedValue = JSON.parse(row.value || '');
+      } catch {
+        parsedValue = row.value ?? '';
+      }
+    }
+
+    out[policyKey] = makePrefilled(policyKey, parsedValue, 1, {
       type: 'sop_csv',
       filename,
       rowId: String(idx + 2),

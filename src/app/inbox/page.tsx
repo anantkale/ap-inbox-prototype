@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHeader } from '@/components/ui-extensions/page-header';
 import { useOnboardingStore } from '@/store/onboardingStore';
 import { questionCatalog } from '@/lib/questionCatalog';
 
@@ -8,27 +9,24 @@ export default function InboxPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Inbox</h1>
-        <p className="text-sm text-slate-600">Prototype activated. Collaboration requests appear below.</p>
-      </div>
+      <PageHeader title="Status" subtitle="Prototype activated. Monitor collaboration workload and follow-ups." />
 
       <div className="grid gap-3 md:grid-cols-3">
-        <div className="rounded-xl border bg-white p-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="text-xs text-slate-500">Collaboration requests</div>
           <div className="mt-1 text-2xl font-semibold">{assignments.length}</div>
         </div>
-        <div className="rounded-xl border bg-white p-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="text-xs text-slate-500">Responded</div>
           <div className="mt-1 text-2xl font-semibold">{assignments.filter((a) => a.status === 'responded').length}</div>
         </div>
-        <div className="rounded-xl border bg-white p-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="text-xs text-slate-500">Accepted</div>
           <div className="mt-1 text-2xl font-semibold">{assignments.filter((a) => a.status === 'accepted').length}</div>
         </div>
       </div>
 
-      <div className="rounded-xl border bg-white p-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="text-sm font-semibold">Collaboration Requests</div>
         <div className="mt-2 space-y-2">
           {assignments.map((a) => (

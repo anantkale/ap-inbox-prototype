@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { PageHeader } from '@/components/ui-extensions/page-header';
 import { useOnboardingStore } from '@/store/onboardingStore';
 import { questionCatalog } from '@/lib/questionCatalog';
 
@@ -16,10 +17,7 @@ export default function CollaborationPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold">Collaboration</h1>
-        <p className="text-sm text-slate-600">Assignments, responses, and acceptance workflow.</p>
-      </div>
+      <PageHeader title="Collaboration" subtitle="Track assignments, responder input, and acceptance decisions." />
 
       <div className="flex gap-2">
         {['all', 'sent', 'responded', 'accepted'].map((f) => (
@@ -38,7 +36,7 @@ export default function CollaborationPage() {
           const question = questionCatalog.find((q) => q.policyKey === a.policyKey);
           const overdue = Boolean(a.dueDate && !['accepted'].includes(a.status));
           return (
-            <div key={a.id} className="rounded-xl border bg-white p-4">
+            <div key={a.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between">
                 <div>
                   <div className="font-semibold">{question?.title || 'Question'}</div>

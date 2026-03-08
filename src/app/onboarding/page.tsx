@@ -9,6 +9,8 @@ import { Download, FileText, Mail, Upload } from 'lucide-react';
 import { LayerStatusCards } from '@/components/LayerStatusCards';
 import { QuestionRow } from '@/components/QuestionRow';
 import { Stepper } from '@/components/Stepper';
+import { BulkAssignDialog } from '@/components/BulkAssignDialog';
+import { PageHeader } from '@/components/ui-extensions/page-header';
 import { questionCatalog, layerLabels } from '@/lib/questionCatalog';
 import { createCoaMappingTemplateCsv, parseCoaMappingCsvToMatrixText } from '@/lib/coaMappingTemplate';
 import { downloadSopPdf } from '@/lib/pdfExport';
@@ -323,6 +325,9 @@ export default function OnboardingPage() {
 
   const [uploadType, setUploadType] = useState('SOP Config CSV');
   const [uploadMessage, setUploadMessage] = useState('');
+  const [isDemoLoading, setIsDemoLoading] = useState(false);
+  const [bulkAssignOpen, setBulkAssignOpen] = useState(false);
+  const [bulkAssignInfo, setBulkAssignInfo] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
@@ -365,9 +370,50 @@ export default function OnboardingPage() {
       return { id: idx, label: step.title, description: step.description, displayStep: idx + 1 };
     }
     const layer = stepToLayerMap[idx] as LayerNumber;
-    const state = layerStatuses.find((x) => x.layer === layer)?.status || 'Pending';
-    return { id: idx, label: step.title, description: step.description, displayStep: idx + 1, chip: state };
+    const status = layerStatuses.find((x) => x.layer === layer);
+    const state = status?.status || 'Pending';
+    const detail = status ? `${status.requiredConfirmed}/${status.requiredTotal} confirmed` : undefined;
+    return { id: idx, label: step.title, description: step.description, displayStep: idx + 1, chip: state, detail };
   });
+
+  const assignableSteps = steps
+    .map((step, idx) => ({ stepId: idx, label: `Step ${idx + 1}: ${step.title}` }))
+    .filter((s) => stepToLayerMap[s.stepId] !== undefined);
+
+  const defaultBulkSteps = stepToLayerMap[currentStep] !== undefined ? [currentStep] : [];
+
+  const assignQuestionsForSteps = (payload: {
+    selectedSteps: number[];
+    assignee: { name: string; email: string; persona: string };
+    message: string;
+    dueDate?: number;
+  }) => {
+    const policyKeys = new Set<string>();
+
+    payload.selectedSteps.forEach((stepId) => {
+      const layer = stepToLayerMap[stepId];
+      if (!layer) return;
+      questionCatalog
+        .filter((q) => q.layer === layer && scopeProfile.questionRules[q.policyKey]?.visible)
+        .forEach((q) => policyKeys.add(q.policyKey));
+    });
+
+    let assignedCount = 0;
+    [...policyKeys].forEach((policyKey) => {
+      const existing = answers[policyKey];
+      if (existing?.status === 'confirmed' || existing?.status === 'assigned') return;
+      assignQuestion({
+        policyKey,
+        assignee: payload.assignee,
+        message: payload.message,
+        dueDate: payload.dueDate,
+        createdBy: { name: 'Controller', email: 'controller@appzen.example' },
+      });
+      assignedCount += 1;
+    });
+
+    setBulkAssignInfo(`Assigned ${assignedCount} question(s) across ${payload.selectedSteps.length} step(s) to ${payload.assignee.name}.`);
+  };
 
   const handleUpload = async (file: File) => {
     const text = await file.text();
@@ -400,6 +446,55 @@ export default function OnboardingPage() {
       }
     } catch (error) {
       setUploadMessage(`Upload parse failed: ${String(error)}`);
+    }
+  };
+
+  const runDemoMode = async () => {
+    setIsDemoLoading(true);
+    setUploadMessage('Running demo mode: loading sample policy pack...');
+
+    try {
+      const demoFiles: Array<{ fileType: string; filename: string; path: string }> = [
+        { fileType: 'SOP Config CSV', filename: 'sop_config_demo.csv', path: '/demo/sop_config_demo.csv' },
+        { fileType: 'CoA CSV', filename: 'coa_demo.csv', path: '/demo/coa_demo.csv' },
+        { fileType: 'Cost Center CSV', filename: 'cost_centers_demo.csv', path: '/demo/cost_centers_demo.csv' },
+        { fileType: 'DoA CSV/XLSX', filename: 'doa_demo.csv', path: '/demo/doa_demo.csv' },
+        { fileType: 'Accounting Policy', filename: 'accounting_policy_demo.txt', path: '/demo/accounting_policy_demo.txt' },
+        { fileType: 'AP SOP', filename: 'ap_sop_demo.txt', path: '/demo/ap_sop_demo.txt' },
+        { fileType: 'Procurement Policy', filename: 'procurement_policy_demo.txt', path: '/demo/procurement_policy_demo.txt' },
+      ];
+
+      for (const file of demoFiles) {
+        const res = await fetch(file.path);
+        if (!res.ok) continue;
+        const text = await res.text();
+        addUploadMeta({ filename: file.filename, fileType: file.fileType, uploadedAt: Date.now() });
+
+        if (file.fileType === 'SOP Config CSV') {
+          const prefilled = parseSopConfigCsv(text, file.filename);
+          bulkUpsertPrefilled(prefilled);
+        } else if (file.fileType === 'CoA CSV') {
+          setReferenceData({ coa: parseCoaCsv(text, file.filename) });
+        } else if (file.fileType === 'Cost Center CSV') {
+          setReferenceData({ costCenters: parseCostCentersCsv(text, file.filename) });
+        } else if (file.fileType === 'DoA CSV/XLSX') {
+          const rows = parseDoaCsv(text);
+          upsertAnswer('l5.approvals.doa.matrix', rows, 'prefilled_needs_confirmation', {
+            type: 'sop_csv',
+            filename: file.filename,
+            rowId: 'all',
+          });
+        } else {
+          const inferred = inferAnswersFromDocumentText(text, file.filename);
+          bulkUpsertPrefilled(inferred);
+        }
+      }
+
+      setUploadMessage('Demo mode complete: sample policy documents and CSVs loaded.');
+    } catch (error) {
+      setUploadMessage(`Demo mode failed: ${String(error)}`);
+    } finally {
+      setIsDemoLoading(false);
     }
   };
 
@@ -457,12 +552,67 @@ export default function OnboardingPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900">Policy-Driven Autonomous AP Setup</h1>
-        <p className="mt-1 text-sm text-slate-600">Configure AP settings, controls, automations, and agents to enforce policy-aligned compliance from day one.</p>
-      </div>
+      <PageHeader
+        title="Policy-Driven Autonomous AP Setup"
+        subtitle="Configure AP settings, controls, automations, and agents to enforce policy-aligned compliance from day one."
+        actions={
+          <>
+            <button className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => setBulkAssignOpen(true)}>
+              Assign by Step
+            </button>
+            <button className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" onClick={() => router.push('/sop')}>
+              Preview SOP
+            </button>
+            <button className="rounded-md border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50" disabled={currentStep === 0} onClick={() => setCurrentStep(Math.max(0, currentStep - 1))}>
+              Back
+            </button>
+            <button className="rounded-md bg-slate-900 px-3 py-2 text-sm text-white hover:bg-slate-800" disabled={currentStep === 8} onClick={() => setCurrentStep(Math.min(8, currentStep + 1))}>
+              Next
+            </button>
+          </>
+        }
+      />
+      {bulkAssignInfo ? (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">{bulkAssignInfo}</div>
+      ) : null}
 
       <Stepper steps={stepItems} currentStep={currentStep} onStepClick={setCurrentStep} />
+      <BulkAssignDialog
+        open={bulkAssignOpen}
+        onClose={() => setBulkAssignOpen(false)}
+        steps={assignableSteps}
+        defaultSelectedSteps={defaultBulkSteps}
+        onAssign={assignQuestionsForSteps}
+      />
+
+      {currentStep >= 2 && currentStep <= 7 ? (
+        <div className="grid gap-3 md:grid-cols-3">
+          {(() => {
+            const layer = stepToLayerMap[currentStep] as LayerNumber;
+            const s = layerStatuses.find((x) => x.layer === layer);
+            return (
+              <>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">Required Confirmed</div>
+                  <div className="mt-1 text-2xl font-semibold text-slate-900">
+                    {s?.requiredConfirmed || 0}/{s?.requiredTotal || 0}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">Needs Confirmation</div>
+                  <div className="mt-1 text-2xl font-semibold text-amber-700">{s?.needsConfirmationCount || 0}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="text-xs text-slate-500">Assigned / Responded</div>
+                  <div className="mt-1 text-2xl font-semibold text-violet-700">
+                    {(s?.assignedCount || 0) + (s?.respondedNotAcceptedCount || 0)}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      ) : null}
 
       {currentStep === 0 ? (
         <section className="space-y-4 rounded-xl border bg-white p-5">
@@ -524,7 +674,7 @@ export default function OnboardingPage() {
             </div>
           </form>
           <div className="rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-            Enabled layers: {Object.entries(scopeProfile.layersEnabled).filter(([, v]) => v).map(([k]) => k.toUpperCase()).join(', ')}
+            Enabled sections: {Object.entries(scopeProfile.layersEnabled).filter(([, v]) => v).map(([k]) => k.toUpperCase()).join(', ')}
             <br />
             Compliance modules: VAT {scopeProfile.complianceModules.vat ? 'on' : 'off'} | GST {scopeProfile.complianceModules.indiaGst ? 'on' : 'off'}
           </div>
@@ -536,7 +686,7 @@ export default function OnboardingPage() {
           <h2 className="text-lg font-semibold">Step 2: {steps[1].title}</h2>
           <p className="text-sm text-slate-600">{steps[1].description}</p>
           <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
-            Use this stage to validate what was extracted, confirm high-confidence policies quickly, and resolve critical controls before moving into layer-by-layer completion.
+            Use this stage to validate what was extracted, confirm high-confidence policies quickly, and resolve critical controls before moving section by section.
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             <div className="space-y-1">
@@ -563,6 +713,15 @@ export default function OnboardingPage() {
               />
             </div>
             <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">{uploadMessage || 'No uploads yet'}</div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="rounded-md bg-blue-600 px-3 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-60"
+              onClick={runDemoMode}
+              disabled={isDemoLoading}
+            >
+              {isDemoLoading ? 'Loading Demo Pack...' : 'Demo Mode: Auto-load Sample Policy Pack'}
+            </button>
           </div>
 
           <div className="grid gap-3 md:grid-cols-4">
@@ -596,7 +755,7 @@ export default function OnboardingPage() {
                   <div key={item.policyKey} className="rounded border border-slate-200 p-2 text-xs">
                     <div className="font-semibold">{item.title}</div>
                     <div className="text-slate-600">
-                      Layer {item.layer || '-'} · Status:{' '}
+                      Section {item.layer ? layerLabels[item.layer] : '-'} · Status:{' '}
                       <span className={item.status === 'confirmed' ? 'text-emerald-700' : 'text-amber-700'}>{item.status}</span>
                     </div>
                   </div>
@@ -615,7 +774,7 @@ export default function OnboardingPage() {
                   <div key={row.policyKey} className="rounded border border-slate-200 p-2">
                     <div className="font-semibold">{row.title}</div>
                     <div className="text-slate-600">
-                      Layer {row.layer || '-'} · Confidence {Math.round(row.confidence * 100)}% · Source {row.sourceType}
+                      Section {row.layer ? layerLabels[row.layer] : '-'} · Confidence {Math.round(row.confidence * 100)}% · Source {row.sourceType}
                     </div>
                     <div className="mt-1 text-slate-500">{row.valuePreview || 'No preview available'}</div>
                     <div className="mt-1">
@@ -649,7 +808,7 @@ export default function OnboardingPage() {
           <p className="text-sm text-slate-600">{steps[currentStep].description}</p>
           {currentStep === 4 && !scopeProfile.layersEnabled.l2 ? (
             <div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
-              Layer 2 is hidden because PO usage is set to &quot;none&quot; in Step 0.
+              PO &amp; Matching section is hidden because PO usage is set to &quot;none&quot; in Step 1.
             </div>
           ) : (
             <LayerQuestions layer={stepToLayerMap[currentStep] as LayerNumber} />
@@ -663,11 +822,11 @@ export default function OnboardingPage() {
           <p className="text-sm text-slate-600">{steps[8].description}</p>
           <LayerStatusCards statuses={visibleLayerStatuses} />
 
-          <div className="overflow-x-auto rounded-xl border">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-left text-slate-600">
+              <thead className="sticky top-0 bg-slate-50 text-left text-slate-600">
                 <tr>
-                  <th className="px-3 py-2">Layer</th>
+                  <th className="px-3 py-2">Section</th>
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2">Counts</th>
                   <th className="px-3 py-2">Actions</th>
@@ -675,7 +834,7 @@ export default function OnboardingPage() {
               </thead>
               <tbody>
                 {visibleLayerStatuses.map((s) => (
-                  <tr key={s.layer} className="border-t">
+                  <tr key={s.layer} className="border-t odd:bg-white even:bg-slate-50/40">
                     <td className="px-3 py-2">{layerLabels[s.layer]}</td>
                     <td className="px-3 py-2">{s.status}</td>
                     <td className="px-3 py-2 text-xs">
